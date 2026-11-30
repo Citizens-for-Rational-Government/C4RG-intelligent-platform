@@ -9,15 +9,9 @@ const mAvailableEventActionMap = {
     },
     input: {},
 }
-const mDefaultScriptAdvisorLLMProvider = {
-	id: 'pmpt_69cf328930e081938c3e37184cfb6f37056f074234ed5663',
-	model: 'gpt-4o-mini',
-	provider: 'openai',
-	type: 'prompt',
-	version: 2
-}
 let mActor,
-    mActorQ
+    mScriptAdvisor,
+    mSystemActorQ
 /* class definitions */
 /**
  * @class Actor
@@ -26,7 +20,7 @@ let mActor,
 class Actor {
     #bot
     constructor(Bot){
-        // @todo - In system cases (Actor and Q), this is a data object not an instance!
+        // @todo - In system cases (General Actor), this is a data object not an instance
         this.#bot = Bot
     }
     /* getters/setters */
@@ -102,12 +96,11 @@ class Experience {
     #navigation
     #running=false
     #scenes
-    #scriptAdvisorLlmProvider
     #scriptDialog
     #scriptVariables
     #variables
     constructor(obj, botAgent, llm, Factory, avatarExperienceVariables){
-        const { being, cast, dates, events, id, mbr_id, name, public: publicExperience, scenes, scriptAdvisorBotId, status, variables: scriptVariables, ..._obj } = obj
+        const { being, cast, dates, events, id, mbr_id, name, public: publicExperience, scenes, status, variables: scriptVariables, ..._obj } = obj
         if(!publicExperience)
             throw new Error('Experience is not public')
         if(status!=='active')
@@ -125,8 +118,6 @@ class Experience {
         this.#factory = Factory
         this.#llm = llm
         this.#id = id
-        this.#scriptAdvisorLlmProvider = scriptAdvisorBotId
-            ?? mDefaultScriptAdvisorLLMProvider.id
         this.#scriptVariables = scriptVariables
         this.#cast = mCast(cast, this.#botAgent, this.#factory)
         this.#location = mLocation(this)
@@ -141,7 +132,7 @@ class Experience {
         if(prompt?.length)
             scriptDialog.prompt = prompt
         await this.#botAgent.chat(scriptDialog, false)
-        const messages = scriptDialog.getMessages()
+        const messages = scriptDialog.getMessages(true)
         return messages
     }
     end(){
@@ -206,9 +197,6 @@ class Experience {
     get script(){
         return this.scenes
     }
-    get scriptAdvisorLlmProvider(){
-        return this.#scriptAdvisorLlmProvider
-    }
     get scriptDialog(){
         return this.#scriptDialog
     }
@@ -257,15 +245,14 @@ class ExperienceAgent {
         this.#avatar = Avatar
         this.#botAgent = BotAgent
         this.#factory = Factory
-        if(!mActor)
-            mActor = Factory.actor
-        if(!mActorQ)
-            mActorQ = Factory.actorQ
         this.#llm = LLMServices
         obj = this.#factory.globals.sanitize(obj)
         Object.assign(this, obj)
         this.id = this.#factory.newGuid
         this.#variables = avatarVariables
+        if(Avatar.isMyLife)
+            initExperienceAgentModule(Avatar)
+        console.log('<-----ExperienceAgent module initialized----->', Avatar.mbr_id)
     }
     /* public functions */
     /**
@@ -318,10 +305,10 @@ class ExperienceAgent {
     }
     /* getters/setters */
 	get actor(){
-		return this.#factory.actor
+		return mActor
 	}
 	get actorQ(){
-		return this.#factory.actorQ
+		return mSystemActorQ
 	}
     get mbr_id(){
         return this.#avatar.mbr_id
@@ -519,41 +506,34 @@ class ShareAgent {
         if(Share.voice?.length)
             prompt += `- voice: ${ Share.voice }\n`
         prompt += `- summary: ${ Share.summary }`
-        const messages = await this.#llm.getLLMResponse(undefined, mDefaultScriptAdvisorLLMProvider, prompt, this.#factory, this.#avatar)
-        if(messages?.[0]){
-            const { content, thread_id, } = messages[0]
-            const message = content
-                .filter(_content=>_content.type==='text')
-                ?.[0]
-                ?.text
-                ?.value
-            if(message?.length){
-                let scenes = JSON.parse(message)?.scenes
-                    ?? []
-                if(scenes.length===1){ // array incorrectly sent as one scene
-                    scenes = scenes[0]
-                        .split(/(?=(scene\s*\d+:?\n?))/i)
-                        .filter(item =>item.trim()!=='')
-                    let lastScene = scenes[scenes.length - 1].trim()
-                    if(lastScene.includes('conclusion')){
-                        const conclusionIndex = lastScene.toLowerCase().indexOf('conclusion')
-                        if(conclusionIndex>0){
-                            const lastNewlineBeforeConclusion = lastScene.lastIndexOf('\n', conclusionIndex)
-                            if (lastNewlineBeforeConclusion > 0) {
-                                const mainScene = lastScene.substring(0, lastNewlineBeforeConclusion)
-                                const conclusionScene = lastScene.substring(lastNewlineBeforeConclusion + 1)
-                                scenes[scenes.length - 1] = mainScene
-                                scenes.push(conclusionScene)
-                            }
+        const botType = 'general-script-advisor'
+        const instructions = this.#factory.botInstructions(botType)
+        const { model, } = this.#factory.botLLMProvider(botType) ?? {}
+        const { content, } = await this.#llm.chatCompletion(instructions, prompt, model) ?? {}
+        if(content?.length){
+            let scenes = JSON.parse(content)?.scenes ?? []
+            if(scenes.length===1){ // array incorrectly sent as one scene
+                scenes = scenes[0]
+                    .split(/(?=(scene\s*\d+:?\n?))/i)
+                    .filter(item =>item.trim()!=='')
+                let lastScene = scenes[scenes.length - 1].trim()
+                if(lastScene.includes('conclusion')){
+                    const conclusionIndex = lastScene.toLowerCase().indexOf('conclusion')
+                    if(conclusionIndex>0){
+                        const lastNewlineBeforeConclusion = lastScene.lastIndexOf('\n', conclusionIndex)
+                        if (lastNewlineBeforeConclusion > 0) {
+                            const mainScene = lastScene.substring(0, lastNewlineBeforeConclusion)
+                            const conclusionScene = lastScene.substring(lastNewlineBeforeConclusion + 1)
+                            scenes[scenes.length - 1] = mainScene
+                            scenes.push(conclusionScene)
                         }
                     }
-                } else if(scenes.length<=0)
-                    scenes.push('Error in LLM response while trying to cancel a thread; please reload page')
-                shareData.scenes = scenes
-            }
-            if(thread_id?.length)
-                this.#llm.deleteConversation(thread_id) // no await
-        }
+                }
+            } else if(scenes.length<=0)
+                scenes.push('Error in LLM response while trying to cancel a thread; please reload page')
+            shareData.scenes = scenes
+        } else
+            throw new Error('Share unsuccessful')
         /* set Conversation */
         shareData.Conversation = await this.#avatar.conversationStart('share', 'share-agent', Share.mbr_id)
         Share.init(shareData)
@@ -606,6 +586,12 @@ class ShareAgent {
         return shareId
     }
 }
+/* public functions */
+function initExperienceAgentModule(SystemAvatar){
+    mActor = SystemAvatar.botTemplate('general-actor')
+    mScriptAdvisor = SystemAvatar.botTemplate('general-script-advisor')
+    mSystemActorQ = SystemAvatar
+}
 /* module functions */
 /**
  * Creates cast and returns associated `cast` object.
@@ -623,11 +609,11 @@ function mCast(cast, botAgent, Factory){
         switch(type.toLowerCase()){
             case 'actor': // system actor
             case 'system':
-                Bot = Factory.actor
+                Bot = mActor
                 break
             case 'mylife': // Q
             case 'q':
-                Bot = Factory.actorQ
+                Bot = mSystemActorQ
                 break
             case 'bot': // identified member-specific bot
             case 'member':
@@ -786,8 +772,7 @@ async function mEventDialog(Event, Experience, iteration=0){
 async function mEventInput(memberInput, Event, Experience, iteration=0){
     const { character, id: eid, input, type='script' } = Event
     const { characterId: _id, id } = character
-    const cid = id
-        ?? _id
+    const cid = id ?? _id
     const { dialog, events, scriptAdvisor, scriptDialog, } = Experience
     const hasMemberInput = memberInput && (
             ( typeof memberInput==='object' && Object.keys(memberInput)?.length )

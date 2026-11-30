@@ -44,7 +44,6 @@ import {
     shadows,
 	team,
 	teams,
-    updateBotInstructions,
 } from './controllers/bot-functions.mjs'
 import {
 	about,
@@ -139,11 +138,14 @@ _Router.get('/shadows', shadows)
 _Router.get('/share/header/:sid', shareHeader)
 _Router.get('/share/stop/:sid', shareStop)
 _Router.get('/share/:sid', validateShare) // last to not interfere with previous
-_Router.get('/signup', status_signup)
+_Router.get('/select', loginSelect)
 _Router.get('/status', status)
 _Router.get('/privacy-policy', privacyPolicy)
 _Router.get('/routine', routine)
 _Router.get('/routine/:rid', routine)
+_Router.get('/shadows', shadows)
+_Router.get('/shadows/:bid', shadows)
+_Router.get('/signup', status_signup)
 _Router.patch('/share/accept/:sid', acceptShareWarnings)
 _Router.patch('/share/:sid', shareMemory) // last to not interfere with previous
 _Router.post('/', chat)
@@ -248,7 +250,6 @@ _memberRouter.post('/summarize', summarize)
 _memberRouter.post('/teams/activate/:tid', team)
 _memberRouter.post('/upload', upload)
 _memberRouter.put('/bots/:bid', bots)
-_memberRouter.put('/bots/version/:bid', updateBotInstructions)
 _memberRouter.put('/items/activate/:iid', activateItem)
 _memberRouter.put('/items/:iid', item) // keep last — catches /:iid after specific sub-paths
 /* mcp member-avatar routes */

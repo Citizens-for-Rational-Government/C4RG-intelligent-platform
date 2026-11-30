@@ -3,10 +3,12 @@
  * @public
  * @async
  * @param {object} ctx - Koa Context object
- * @returns {object} - Activated Response object: { id, greeting, success, version, versionUpdate, }
+ * @returns {object} - Activated Response object: { id, greeting, success, version, }
  */
 async function activateBot(ctx){
 	const { bid, } = ctx.params
+	if(!ctx.Globals.isValidGuid(bid))
+		return ctx.status = 204
 	const { avatar: Avatar, } = ctx.state
 	try{
 		ctx.body = await Avatar.setActiveBot(bid)
@@ -228,25 +230,10 @@ async function teams(ctx){
  * @returns {Object[]} - Array of shadow objects
  */
 async function shadows(ctx){
-	const { avatar, } = ctx.state
-	const response = await avatar.shadows()
-	ctx.body = response
-}
-/**
- * Updates the instructions version for a specific bot.
- * @param {Koa} ctx - Koa Context object
- * @returns {object} - Updated bot object with new instructions version
- */
-async function updateBotInstructions(ctx){
 	const { bid, } = ctx.params
-	if(!bid?.length)
-		ctx.throw(400, `missing bot id`)
-	const { avatar, } = ctx.state
-	const bot = await avatar.updateBotInstructions(bid)
-	ctx.body = {
-		bot,
-		success: !!bot,
-	}
+	const { avatar: Avatar, } = ctx.state
+	const response = await Avatar.shadows(bid)
+	ctx.body = response
 }
 /* exports */
 export {
@@ -266,5 +253,4 @@ export {
     shadows,
 	team,
 	teams,
-    updateBotInstructions,
 }
