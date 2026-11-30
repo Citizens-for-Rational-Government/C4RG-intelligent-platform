@@ -26,7 +26,7 @@ const mSessionTimeout = !isNaN(parseInt(MYLIFE_SESSION_TIMEOUT_MS))
 	? parseInt(MYLIFE_SESSION_TIMEOUT_MS)
 	: 900000
 /** variables **/
-const version = '0.2.0'
+const version = '1.1.0'
 const app = new Koa()
 const port = mPort
 const __filename = fileURLToPath(import.meta.url)
@@ -117,14 +117,17 @@ app
 			await next()
 		} catch (err) {
 			const clientDisconnect = err.code==='ECONNRESET' || err.code==='ERR_STREAM_PREMATURE_CLOSE'
-			ctx.status = err.statusCode || err.status || 500
-			ctx.body = {
-				message: err.message
+			if(err.code==='LLM_IN_PROGRESS'){
+				ctx.status = 503
+				ctx.body = { error: err.message, retry: true, }
+			} else {
+				ctx.status = err.statusCode || err.status || 500
+				ctx.body = { message: err.message, }
+				if(clientDisconnect)
+					console.log(`⚡ client disconnected: ${ ctx.method } ${ ctx.path }`)
+				else
+					console.error(err)
 			}
-			if(clientDisconnect)
-				console.log(`⚡ client disconnected: ${ ctx.method } ${ ctx.path }`)
-			else
-				console.error(err)
 		}
 	})
 	.use(async (ctx,next)=>{
@@ -193,17 +196,3 @@ setInterval(async _=>{
 		chalk.greenBright(`Active `) + chalk.gray(`sessions: `) + chalk.yellowBright(`${ sessions.length }`)
 	)
 }, sessionCheckInterval)
-/** DEPRECATIONS
-setInterval(
-	checkForLiveAlerts,
-	JSON.parse(process.env.MYLIFE_SYSTEM_ALERT_CHECK_INTERVAL ?? '60000')
-)
-function checkForLiveAlerts(){
-	C4RG_Intelligence.alerts()
-}
-// upload directory
-const uploadDir = path.join(__dirname, '.tmp')
-if(!fs.existsSync(uploadDir)){
-	fs.mkdirSync(uploadDir, { recursive: true })
-}
-**/

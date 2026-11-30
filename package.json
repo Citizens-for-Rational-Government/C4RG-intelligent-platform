@@ -1,6 +1,6 @@
 {
   "name": "c4rg-intelligent-platform",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "This codebase, taken from MyLife's Platform servver, has been adapted for Citizens for Rational Government (C4RG) to create an intelligent platform that leverages AI technologies to engage visitors with: 1) Information about the organization, 2) express and debate majoritarian positions held by the preponderance of American citizens.",
   "main": "server.js",
   "type": "module",
@@ -61,10 +61,11 @@
     "koa-connect": "^2.1.0",
     "koa-generic-session": "^2.3.1",
     "koa-mount": "^4.2.0",
+    "koa-ejs": "^4.3.0",
     "koa-static": "^5.0.0",
     "marked": "^16.0.0",
     "nodemailer": "^8.0.5",
-    "openai": "^6.33.0"
+    "openai": "^7.62.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.10"

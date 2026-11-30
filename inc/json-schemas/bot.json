@@ -42,10 +42,6 @@
             "type": "string",
             "$comment": "Essentially, have a prepackaged instruction set for bot type with direct specifics for individual; if we do not have version of instructions in db for `being` then we ask for it from an LLM and tag for human review"
         },
-        "llm_id": {
-            "description": "external assistant id",
-            "type": "string"
-        },
 		"mbr_id": {
 			"description": "root member id: [sysName|id]",
 			"type": "string",
