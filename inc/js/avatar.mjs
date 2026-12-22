@@ -911,14 +911,19 @@ class Avatar extends EventEmitter {
             variables: { ...rest },
             version: undefined,
         }
-        const { activeBot=this.activeBot, greeting: activeGreeting, id, instructions, success, variables={}, ...activeBotResponse } = await this.setActiveBot(bid)
-        activeBot.promptVariables = variables // cascade-00: bot variables from TEMPLATE, lowest priority
-        activeBot.promptVariables = rest // cascade-01: raw URL params, lowest priority
-        response.success = success
-        if(!response.success)
+        const activeBot = this.#botAgent.bot(bid ?? this.activeBotId, undefined, true) // shared bot from `.bots` only, never loaded elsewhere
+        if(!activeBot)
             return response
-        response.activeBot = activeBot ?? id
-        let requestGreeting = activeGreeting
+        session.activeBotId = activeBot.id // visitor's active bot lives in the session; the shared active bot is not changed
+        const activeBotResponse = {
+            activeItemId: activeBot.activeItemId ?? null,
+            instructions: [],
+            version: activeBot.version,
+        }
+        activeBot.promptVariables = rest // cascade-01: raw URL params, lowest priority
+        response.success = true
+        response.activeBot = activeBot.botCore
+        let requestGreeting
         if(aid?.length){
             const { being: campaignBeing, campaign_id: campaign_id, content: campaignContent, id: campaignId, mbr_id: campaignMemberId, name: campaignName, platforms: campaignPlatforms, title: campaignTitle, variables: campaignVariables, ...restCampaign } = await this.#factory.campaign(aid) ?? {}
             if(typeof campaignVariables === 'object' && Object.keys(campaignVariables)?.length)
@@ -926,7 +931,7 @@ class Avatar extends EventEmitter {
             const { copy: campaignPlatformCopy, greeting: campaignPlatformGreeting, id: campaignPlatformId, name: campaignPlatformName, site: campaignPlatformSite, variables: campaignPlatformVariables, } = campaignPlatforms?.[adaid] ?? {}
             if(typeof campaignPlatformVariables === 'object' && Object.keys(campaignPlatformVariables)?.length)
                 activeBot.promptVariables = campaignPlatformVariables // cascade-03: campaign platform variables
-            const { id: advertId, platforms={}, variables=[], ...advertisement } = this.activeBot.ads?.[aid] ?? {}
+            const { id: advertId, platforms={}, variables=[], ...advertisement } = activeBot.ads?.[aid] ?? {}
             if(!!advertisement)
                 activeBot.promptVariables = advertisement // cascade-04: bot advertisement incidental variables
             if(variables?.length)
@@ -940,13 +945,14 @@ class Avatar extends EventEmitter {
             activeBot.promptVariables.aid = aid
             activeBot.promptVariables.adaid = adaid
             requestGreeting = platformGreeting ?? requestGreeting
-            const { responses, routine, } = await this.#botAgent.greeting(true, requestGreeting)
-            activeBotResponse.responses = responses.map(response=>new Message(response, this.activeBot, 'greeting').message)
+            const { responses, routine, } = await this.#botAgent.greeting(true, requestGreeting, activeBot)
+            Object.assign(activeBotResponse, { routine, })
+            activeBotResponse.responses = responses.map(response=>new Message(response, activeBot, 'greeting').message)
         } else {
-            const { responses, routine, } = await this.#botAgent.greeting()
-            activeBotResponse.responses = responses.map(response=>new Message(response, this.activeBot, 'greeting').message)
+            const { responses, routine, } = await this.#botAgent.greeting(false, undefined, activeBot)
+            Object.assign(activeBotResponse, { routine, })
+            activeBotResponse.responses = responses.map(response=>new Message(response, activeBot, 'greeting').message)
         }
-        response.instructions = instructions
         Object.assign(response, activeBotResponse)
         return response
     }
@@ -957,8 +963,8 @@ class Avatar extends EventEmitter {
      * @param {String} mbr_id - The member id (optional)
      * @returns {Promise<Conversation>} - The Conversation instance
      */
-	async conversationStart(type='chat', form='member-avatar', mbr_id){
-        const Conversation = await this.#botAgent.conversationStart(type, form, undefined, undefined, mbr_id)
+	async conversationStart(type='chat', form='member-avatar', mbr_id, Bot){
+        const Conversation = await this.#botAgent.conversationStart(type, form, Bot, undefined, mbr_id, true)
         return Conversation
     }
     /**
@@ -2009,7 +2015,6 @@ class Avatar extends EventEmitter {
 class Q extends Avatar {
     #campaigns = new Map()
     #connectorAgent // connector agent for MyLife
-    #conversations = []
     #factory // same reference as Avatar, but privatized to system avatar
     #hostedMembers = [] // MyLife-hosted members
     #llmServices // ref _could_ differ from Avatar, but for now, same
@@ -2265,14 +2270,11 @@ class Q extends Avatar {
      * @returns {Promise<Object[]>} - The response(s) to the chat request
     */
     async chat(message, itemId, session){
-        let { Conversation, } = session
-        if(!Conversation){
-            Conversation = await this.conversationStart('chat', 'system-avatar')
-            if(!Conversation)
-                throw new Error('Unable to be create `Conversation`.')
-            this.#conversations.push(Conversation)
-            session.Conversation = Conversation
-        }
+        const botId = session.activeBotId ?? this.activeBotId // the page's bot; the default bot when none
+        const Bot = this.botAgent.bot(botId, undefined, true)
+        if(!Bot)
+            throw new Error(`Bot not found: ${ botId }`)
+        const Conversation = await this.botAgent.conversation(session._sessionId, Bot)
         Conversation.originalPrompt = message
         Conversation.processStartTime = Date.now()
         if(this.isRegistered && this.registrationId) // trigger confirmation until session (or vld) ends
@@ -2280,7 +2282,7 @@ class Q extends Avatar {
         if(this.isCreatingAccount)
             message = `CREATE ACCOUNT PHASE: ${ message }`
 		Conversation.prompt = message
-		await this.botAgent.chat(Conversation, mAllowSave, this) // call bot-agent, **not** bot explicitly when system avatar
+		await this.botAgent.chat(Conversation, mAllowSave, this)
         const responses = Conversation.getMessages(true)
         return mBuildResponse(this, { responses, success: true })
     }
@@ -2298,11 +2300,7 @@ class Q extends Avatar {
      * @returns (Guid) - The id of the deleted conversation
      */
     async deleteChat(Conversation){
-        const id = await super.deleteChat(Conversation, false)
-        const index = this.#conversations.findIndex(c=>c.id===id)
-        if(index>=0)
-            this.#conversations.splice(index, 1)
-        return id
+        return await super.deleteChat(Conversation, false) // never deletes the stored record
     }
     /** 
      * OVERLOADED: Submits and returns the journal or diary entry to MyLife via API.
@@ -2843,7 +2841,7 @@ class Q extends Avatar {
         return 'MyLife'
     }
     get conversations(){
-        return this.#conversations
+        return this.botAgent.conversations
     }
     get isRegistered(){
         return this.#factory.isRegistered
