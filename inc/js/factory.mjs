@@ -9,6 +9,13 @@ import Dataservices from './dataservices.mjs'
 import Globals from './globals.mjs'
 import LLMServices from './llm.mjs'
 import { Conversation, Message } from './models.mjs'
+const Menu = await import('./menu.mjs') // optional: frontends without menus omit `menu.mjs`
+	.then(module=>module.default)
+	.catch(error=>{
+		if(error?.code!=='ERR_MODULE_NOT_FOUND')
+			throw error // menu.mjs exists but is broken
+		return undefined
+	})
 /* module constants */
 const {
 	MAHT_EMAIL,
@@ -57,6 +64,7 @@ const mAlerts = {
 const mSchemas = {
 	...await mBuildSchemas(),
 	dataservices: Dataservices,
+	...(Menu && { menu: Menu, }),
 }
 /* module construction functions */
 mConfigureSchemaPrototypes()
@@ -106,7 +114,7 @@ class BotFactory extends EventEmitter{
 	 * @returns {Object} - The bot data
 	 */
 	async bot(id, type=mDefaultBotType, mbr_id, proxyUrl){
-		if(id?.length && !this.globals.isValidGuid(id)){
+		if(id?.length && this.globals.isValidGuid(id)){
 			const bot = await this.dataservices.bot(id, type)
 			if(!!bot && bot?.id?.length)
 				return bot
@@ -144,7 +152,7 @@ class BotFactory extends EventEmitter{
 	 * Returns bot buttons for a given bot type, if they exist in the bot instructions.
 	 * @public
 	 * @param {string} type - The bot type
-	 * @return {object[]} - The bot buttons
+	 * @return {Object[]} - The bot buttons
 	 */
 	botButtons(type){
 		return this.botTemplate(type)?.buttons ?? []
@@ -186,8 +194,8 @@ class BotFactory extends EventEmitter{
 	}
 	/**
 	 * Get the template version of a template node system label when updating underlying value.
-	 * @param {String} node - Node name to retrieve label
-	 * @returns {String} - The System label; note that variable content goes after the string
+	 * @param {string} node - Node name to retrieve label
+	 * @returns {string} - The System label; note that variable content goes after the string
 	 */
 	botInstructionNodeLabel(node, type){
 		const { replacements=[], references=[], } = this.botTemplate(type)?.instructions ?? {}
@@ -240,7 +248,7 @@ class BotFactory extends EventEmitter{
 	 * Returns bot options, which are a distilled version of the bot instructions meant to be more easily parsed by a bot instance and used for decision-making and prompting.
 	 * @public
 	 * @param {string} type - The bot type
-	 * @return {object[]} - The bot options
+	 * @return {Object[]} - The bot options
 	 */
 	botOptions(type){
 		return this.botTemplate(type)?.options ?? []
@@ -257,7 +265,7 @@ class BotFactory extends EventEmitter{
 	 * Returns bot shadows for a given bot type, if they exist in the bot instructions.
 	 * @public
 	 * @param {string} type - The bot type
-	 * @returns {object[]} - The bot shadows
+	 * @returns {Object[]} - The bot shadows
 	 */
 	botShadows(type){
 		return this.botTemplate(type)?.shadows ?? []
@@ -266,7 +274,7 @@ class BotFactory extends EventEmitter{
 	 * Returns bot complete build Template.
 	 * @public
 	 * @param {string} type - The bot type
-	 * @returns {object[]} - The bot shadows
+	 * @returns {Object[]} - The bot shadows
 	 */
 	botTemplate(type=mDefaultBotType){
 		return mBotInstructions[type] ?? {}
@@ -274,10 +282,10 @@ class BotFactory extends EventEmitter{
 	/**
 	 * Returns bot toolset, either as a direct array or a completed JSON version of tool specifics from JSON-SCHEMA files.
 	 * @public
-	 * @param {String} type - The bot type
-	 * @param {String[]} overrides - any local or data-specific tool additions (optional)
+	 * @param {string} type - The bot type
+	 * @param {string[]} overrides - any local or data-specific tool additions (optional)
 	 * @param {Object} options - specific options (optional): `{ allowed_domains, blocked, max_num_results, score_threshold, vectorstore_id, }`; `max_num_results` (integer 1-50) and `score_threshold` (0-1) limit `file_search` and are omitted when not set
-	 * @param {Boolean} expanded - Whether to return full tool instructions or not; defaults to `true`
+	 * @param {boolean} expanded - Whether to return full tool instructions or not; defaults to `true`
 	 * @return {Object[]} - The bot tools, either as an array of tool names or an array of tool instruction objects depending on `expanded` parameter
 	 */
 	botTools(type, overrides=[], options={}, expanded=true){
@@ -381,7 +389,7 @@ class BotFactory extends EventEmitter{
 	}
     /**
      * Get member collection items.
-     * @param {String} type - The type of collection to retrieve, `false`-y = all
+     * @param {string} type - The type of collection to retrieve, `false`-y = all
      * @returns {Promise<Array>} - The collection items (no wrapper)
      */
 	async collections(type){
@@ -453,7 +461,7 @@ class BotFactory extends EventEmitter{
 	 * Gets a specified `experience` from database.
 	 * @public
 	 * @param {guid} xid - The experience id in Cosmos
-	 * @returns {Promise<object>} - The experience data object
+	 * @returns {Promise<Object>} - The experience data object
 	 */
 	async getExperience(xid){
 		if(!xid) 
@@ -464,7 +472,7 @@ class BotFactory extends EventEmitter{
 	/**
 	 * Retrieves a share object and its associated item from the database.
 	 * @param {Guid} sid - The share id
-	 * @param {String} mbr_id - The member id
+	 * @param {string} mbr_id - The member id
 	 * @returns {Object} - The share object from database with Item in-built
 	 */
 	async getShare(sid, mbr_id=this.mbr_id, type){
@@ -489,11 +497,13 @@ class BotFactory extends EventEmitter{
 	}
 	/**
 	 * Retrieves a collection item by Id.
-	 * @param {Guid} id - The id of the collection item to retrieve.
+	 * @param {Guid} id - The id of the collection item to retrieve
+	 * @param {string} containerId - The container id where the item is stored (optional)
+	 * @param {string} partitionId - The partition id where the item is stored (optional)
 	 * @returns {Object} - The item.
 	 */
-	async item(id){
-		return await this.dataservices.getItem(id)
+	async item(id, containerId, partitionId){
+		return await this.dataservices.getItem(id, containerId, partitionId)
 	}
 	/**
 	 * Proxy for modular mHelp() function.
@@ -544,7 +554,7 @@ class BotFactory extends EventEmitter{
 	/**
 	 * Gets a collection of stories of a certain format.
 	 * @param {string} form - The form of the stories to retrieve
-	 * @returns {object[]} - The stories
+	 * @returns {Object[]} - The stories
 	 */
 	async stories(form){
 		return await this.dataservices.getItemsByFields(
@@ -572,7 +582,7 @@ class BotFactory extends EventEmitter{
 	/**
 	 * Updates bot data in the database.
 	 * @param {Object} botData - The bot data to update
-	 * @returns {Promise<object>} - the bot document from the database
+	 * @returns {Promise<Object>} - the bot document from the database
 	 */
 	async updateBot(botData){
 		const bot = await this.#dataservices.updateBot(botData)
@@ -714,13 +724,13 @@ class AgentFactory extends BotFactory {
 	}
 	/**
 	 * Compacts messages by sending them to the LLM with a prompt to return a condensed version that maintains all important information. This is useful for reducing token usage while preserving key details in conversations.
-	 * @param {String} transcript - Message transcript to summarize
+	 * @param {string} transcript - Message transcript to summarize
 	 * @returns {Promise<String>} - Intelligent summarization of content
 	 */
 	async compactMessages(transcript){
 		const systemInstruction = `I am a summarizer of chat histories. Given a chat message history, I produce a comprehensive summary that preserves all important **member provided facts and other information**. The user in this history is MyLife member ${ this.memberName }, and I am the assistant.\nHowever, I must exclude any GUIDs and associated titles for items, as they will be captured elsewhere.`
 		const userContent = `## Summarize this history:\n${ transcript }`
-		const model = mGetProvider(mGeneralFunctioneer?.llmProviders)?.model ?? 'gpt-4.1-nano'
+		const model = mGetProvider(mGeneralFunctioneer?.llmProviders)?.model ?? this.#llmServices.baseModel()
 		let { annotations=[], content, } = await mLLMServices.chatCompletion(systemInstruction, userContent, model) ?? {}
 		if(typeof content!=='string')
 			content = ''
@@ -743,7 +753,7 @@ class AgentFactory extends BotFactory {
 	/**
 	 * Creates a new `Share` in the `share` container.
 	 * @param {Object} shareData - The share object data
-	 * @returns {Promise<object>} - The created share object
+	 * @returns {Promise<Object>} - The created share object
 	 */
 	async createShare(shareData){
 		const {
@@ -811,6 +821,14 @@ class AgentFactory extends BotFactory {
 		mDataservices.deleteItem(shareId, 'shares', 'memory') // delete share in `shares`; no await
 		return true
 	}
+	/**
+	 * Extracts the differences between an item and its previous version, returning a structured object that highlights the changes. This is useful for tracking updates and modifications to items over time.
+	 * @param {Object} obj - The object containing the item data to compare against its previous version
+	 * @returns {Object} - The structured object highlighting the changes
+	 */
+	async extractItemDataDiff(obj){
+		return await mExtractItemDataDiff(obj, this)
+	}
 	async getAlert(_alert_id){
 		const _alert = mAlerts.system.find(alert => alert.id === _alert_id)
 		return _alert ? _alert : await mDataservices.getAlert(_alert_id)
@@ -847,7 +865,7 @@ class AgentFactory extends BotFactory {
 	}
 	/**
 	 * Creates the member instance.
-	 * @param {String} mbr_id - The member id
+	 * @param {string} mbr_id - The member id
 	 * @returns {Promise<Avatar>} - The Member Avatar instance
 	 */
 	async getMemberAvatar(mbr_id){
@@ -864,7 +882,7 @@ class AgentFactory extends BotFactory {
 	/**
 	 * Retrieves a mission by id. If not found, it will create a new mission from the template.
 	 * @param {Guid} missionId - The mission id
-	 * @returns {Promise<object>} - The mission object
+	 * @returns {Promise<Object>} - The mission object
 	 */
 	async mission(missionId){
 		let mission = await this.dataservices.getItem(missionId)
@@ -937,7 +955,7 @@ class AgentFactory extends BotFactory {
 	 * Note: All `value` typeof Array will by default completely overwrite underlying array; only specified properties (like `feedback`) add/remove.
 	 * @todo - run through consent engine
 	 * @param {Array|Object} values - The values to set in the core, either as an array of { key, value } objects or as a single object with key-value pairs.
-	 * @returns {Promise<object>} - The updated values in `core`
+	 * @returns {Promise<Object>} - The updated values in `core`
 	 */
 	async setCoreValues(values){
 		if(Array.isArray(values))
@@ -966,7 +984,7 @@ class AgentFactory extends BotFactory {
 	/**
 	 * Updates a collection item.
 	 * @param {Object} item - The item to update
-	 * @returns {Promise<object>} - The updated item
+	 * @returns {Promise<Object>} - The updated item
 	 */
 	async updateItem(item){
 		if(!this.globals.isValidGuid(item?.id))
@@ -977,7 +995,7 @@ class AgentFactory extends BotFactory {
 	/**
 	 * Updates a share in the `shares` container
 	 * @param {Object} shareData - The share data to update
-	 * @returns {Promise<object>} - The updated share object
+	 * @returns {Promise<Object>} - The updated share object
 	 */
 	async updateShare(shareData){
 		const { anonymous, conclusion, guessable, id, pov, restrictions, scope, title, voice, } = shareData
@@ -1065,16 +1083,6 @@ class MyLifeFactory extends AgentFactory {
 		const Bot = await new BotFactory(mbr_id)
 			.init()
 		return Bot
-	}
-	/**
-	 * OVERLOAD: Retrieves a system-dimensioned bot by id or type
-	 * @overload
-	 * @param {Guid} id - The bot id to retrieve
-	 * @param {string} type - The bot Type
-	 * @returns {Promise<object|null>} - The bot data
-	 */
-	async bot(id, type){
-		return await mDataservices.bot(id, type, 'system')
 	}
 	/**
 	 * Retrieves a specific campaign by its advertisement id.
@@ -1191,9 +1199,6 @@ class MyLifeFactory extends AgentFactory {
 	}
 	deleteItem(){
 		throw new Error('MyLife server cannot delete items')
-	}
-	async extractItemDataDiff(obj){
-		return await mExtractItemDataDiff(obj, this)
 	}
 	/**
 	 * Returns Array of hosted members based on validation requirements.
@@ -1324,7 +1329,7 @@ class MyLifeFactory extends AgentFactory {
     /**
      * Validate registration id.
      * @param {Guid} registrationId - The registration id
-     * @returns {Promise<object>} - Registration data from system datacore
+     * @returns {Promise<Object>} - Registration data from system datacore
      */
 	async validateRegistration(registrationId){
 		if(!registrationId?.length)
@@ -1648,9 +1653,9 @@ exports.${_className} = ${_className}`
 }
 /**
  * Creates item data diff object for updateItem calls, comparing current item data with saved item data and returning only the fields that have changed.
- * @param {object} item - Item data already extracted from class
+ * @param {Object} item - Item data already extracted from class
  * @param {Factory} factory - The factory instance, used to retrieve saved item data for comparison
- * @returns 
+ * @returns {Object} - The updated item data containing only the fields that have changed
  */
 async function mExtractItemDataDiff(item, factory, containerId, partitionId){
     const updatedItem = {
@@ -1713,7 +1718,7 @@ function mIsMyLife(_mbr_id){
 }
 /**
  * Builds the schemas object by loading raw JSON from globals and processing each through the sanitize/generate pipeline.
- * @returns {Promise<object>} - Object keyed by class name, value is the generated class
+ * @returns {Promise<Object>} - Object keyed by class name, value is the generated class
  */
 async function mBuildSchemas(){
 	const rawSchemas = await mGlobals.schemas

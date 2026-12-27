@@ -11,6 +11,7 @@ const mMissions = []
 let mAwaitingResponse = false,
     mAwaitingResponseId = 0,
     mAvatarIcon='C4-PAC.png',
+    mAvatarName='C4-PAC',
     mChallengeMemberId,
     mChatBubbleCount = 0,
     mDefaultAltText = 'This is an artificial intelligence, developed by the PAC Citizens for Rational Government, to represent the PAC to visitors.',
@@ -49,16 +50,29 @@ let challengeError,
     signupSuccess
 /* page load */
 document.addEventListener('DOMContentLoaded', async event=>{
-    let { instructions, messages, } = await mLoadStart()
-    mShowPage()
+    /* load data */
+    const { instructions, messages, } = await mLoadStart()
+    let activeShare=false,
+        activeShareId=mShareId,
+        hideChat=false
+    /* display page */
+    if(mGlobals.isGuid(activeShareId)){
+        activeShareId = await mGlobals.datamanager.validateShare(activeShareId) // set with instanceId as opposed to share document id
+        if(mGlobals.isGuid(activeShareId))
+            activeShare = true
+    }
+    if(mPageType==='select' || activeShare)
+        hideChat = true
+    mShowPage(hideChat)
     if(instructions?.length)
         mGlobals.enactInstruction(instructions)
-    if(messages?.length)// messages can display prior to share, if extant
+    if(messages?.length) // messages can display prior to share, if extant
         await mAddMessages(messages, 'agent')
     if(mMissionId?.length)
         mMissionStart()
-    if(mShareId?.length)
-        mShareStart(mShareId)
+    /* execute Share */
+    if(activeShare)
+        mShareStart(activeShareId)
 }, { once: true })
 /* public functions */
 function about(){
@@ -71,8 +85,8 @@ function privacyPolicy(){
 /**
  * Adds a message to the chat column.
  * @private
- * @param {String} message - The message to add to the chat column
- * @param {String} role - The role of the originator of the message
+ * @param {string} message - The message to add to the chat column
+ * @param {string} role - The role of the originator of the message
  * @param {Number} typeDelay - The delay between typing each character
  * @param {Function} callback - The callback function to execute after the message is added
  * @returns {Promise<HTMLElement>} - The chat message element
@@ -126,7 +140,7 @@ async function mAddMessage(message, role='agent', typeDelay=mDefaultTypeDelay, c
  * Adds multiple messages to the chat column.
  * @private
  * @param {Message[]} messages - The messages to add to the chat column
- * @param {String} role - The role of the originator of the message
+ * @param {string} role - The role of the originator of the message
  * @param {Number} typeDelay - The delay between typing each character
  * @param {Number} pause - The delay between each message
  * @returns {Promise<HTMLElement[]>} - The chat message elements
@@ -234,25 +248,27 @@ async function mDisclaimer(e, dynamic=false){
     }, 10000) // show disclaimer button again after 6 seconds to allow for re-reading
 }
 /**
- * Fetches the greeting messages or start routine from the server.
+ * Fetches configuration, greeting messages or start routine from the server.
  * @private
  * @requires mInitialURLParams
  * @requires mGlobals
- * @requires mPageType
- * @returns {Object} - Fetch response object: { instructions,, messages, }
+ * @returns {Object} - Fetch response object: { instructions, messages, missions, }
  */
 async function mFetchStart(){
     /* config */
-    const challengeId = mInitialURLParams?.mbr,
-        instructions=[],
+    const { bid: urlBotId, mbr, mid, sid, type, ...configParams } = mInitialURLParams, // remaining params (aid, adaid, vld, campaign variables) go to `configure`
+        bid = urlBotId || window.initialBotId || mInitialBotId, // `||` so empty strings fall through
+        instructions = [],
         isSignedUp = await mGlobals.datamanager.signupStatus(),
         messages = [],
-        pageType = mInitialURLParams?.type ?? window.location.pathname.split('/').pop(),
-    mChallengeMemberId = challengeId
-    mInitialURLParams.bid ??= window.initialBotId ?? mInitialBotId
-    mMissionId = mInitialURLParams.mid ?? mMissionId
-    mShareId = mInitialURLParams.sid ?? mShareId
-    mPageType = pageType
+        missions = []
+    mChallengeMemberId = mbr
+    mMissionId = mid
+    mShareId = sid
+    mPageType = type
+        ?? window.location.pathname.split('/').pop()
+    if(mGlobals.isGuid(mMissionId))
+        missions.push(...(await mGlobals.datamanager.availableMissions() ?? []))
     !isSignedUp
         ? hide(signupSuccess)
         : mSignupSuccess()
@@ -274,29 +290,31 @@ async function mFetchStart(){
                 message: `Hello, I am <b>C4-PAC</b>, AI-Agent and corporate intelligence for the nonprofit member organization <b>Citizens for Rational Government</b>. <em>It looks like we may have encountered some error on startup, please try refreshing the page or coming back later.</em>`,
                 type: 'error',
             }]
-            const configuration = await mGlobals.datamanager.configure(mInitialURLParams, true)
             const {
                 activeBot,
                 instructions: configInstructions=[],
-                missions=[],
+                missions: configMissions=[],
                 responses,
                 success,
-            } = configuration
-            if(!activeBot?.id || !success){
-                messages.push(...responses ?? failsafeResponses)
+            } = await mGlobals.datamanager.configure({ ...configParams, ...(bid?.length && { bid, }), }, true) ?? {}
+            if(!success || !activeBot?.id){
+                messages.push(...(responses ?? failsafeResponses))
                 break
             }
-            mGlobals.setAvatar(activeBot)
-            mAvatarIcon = mGlobals.getAvatar()?.icon ?? mAvatarIcon
-            mDisclaimerText = mGlobals.getAvatar()?.disclaimer ?? mDisclaimerText
-            mDefaultAltText = mGlobals.getAvatar()?.description ?? mDefaultAltText
-            mDefaultAltTitle = mGlobals.getAvatar()?.purpose ?? mDefaultAltText
+            mGlobals.Avatar = activeBot
+            const { description, disclaimer, icon, name, purpose, } = activeBot
+            mAvatarIcon = icon ?? mAvatarIcon
+            mAvatarName = name ?? mAvatarName
+            mDisclaimerText = disclaimer ?? mDisclaimerText
+            mDefaultAltText = description ?? mDefaultAltText
+            mDefaultAltTitle = purpose ?? mDefaultAltTitle
             instructions.push(...configInstructions)
-            messages.push(...responses ?? failsafeResponses)
-            mMissions.push(...missions)
+            messages.push(...(responses?.length ? responses : failsafeResponses))
+            missions.push(...configMissions)
             break
         }
     }
+    mMissions.push(...missions)
     return {
         instructions,
         messages,
@@ -325,7 +343,7 @@ function mInitializeListeners(){
  * Determines page type and loads data.
  * @private
  * @requires mGlobals
- * @returns {Message[]} - The response Message array.
+ * @returns {Object} - Fetch response object: { instructions, messages, missions, }
  */
 async function mLoadStart(){
     /* assign page div variables */

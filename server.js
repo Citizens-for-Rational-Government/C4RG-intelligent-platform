@@ -134,10 +134,10 @@ app
 		ctx.session.avatar ??= ctx.SystemAvatar
 		ctx.session.locked ??= true
 		ctx.session.signup ??= false
-		ctx.session._lastAccess = Date.now()
-		ctx.session._sessionId ??= ctx.session.avatar.newGuid // generate New Token
+		ctx.session._lastAccess = Date.now() // read by stale-session cleanup
+		ctx.session._sessionId ??= ctx.SystemAvatar.newGuid // stable per-browser token; survives login/logout
 		ctx.state.avatar = ctx.session.avatar
-		ctx.state.avatar.sessionId = ctx.session._sessionId // inject token into campaigns
+		ctx.state.avatar.sessionId = ctx.session._sessionId // **note**: shared on Q; only `campaignCreate` reads it
 		ctx.state.locked = ctx.session.locked
 		ctx.state.subdomain = ctx.hostname?.split('.')?.[0]
 		ctx.state.version = ctx.SystemAvatar.version
@@ -162,42 +162,37 @@ app.listen(port, () => {	//	start the server
 	console.log(chalk.greenBright('server available'))
 	console.log(chalk.yellow(`listening on port ${port}`))
 })
-/* server routines */
-/* 10-minute interval */
-const sessionCheckInterval = 10 * 60 * 1000
+/** server routines: 10-minute interval **/
+const sessionCheckInterval = 10 * 60 * 1000 // every 10 minutes
 setInterval(async _=>{
-	/* session cleanup */
 	const now = Date.now(),
-		sessions = Object.entries(app.context.MemoryStore.sessions)
+		sessions = Object.entries(MemoryStore.sessions) // koa-generic-session MemoryStore never expires entries on its own
 	let mcpTracking = 0,
 		sessionTracking = 0
+	/* stale session cleanup */
 	for(const [sid, session] of sessions){
-		const { avatar, _lastAccess, _sessionId, } = session
-		if(now - (_lastAccess ?? 0) > mSessionTimeout){
-			if(avatar)
+		const { avatar, _lastAccess, _sessionId, } = session ?? {}
+		if(now - (_lastAccess ?? 0) <= mSessionTimeout)
+			continue
+		try {
+			if(typeof avatar?.campaignServerClose==='function') // Q only; member avatars have no campaigns
 				await avatar.campaignServerClose(session)
-			try { // visitor conversations live in the shared system avatar, so end them there; stored transcripts stay
-				await app.context.SystemAvatar.botAgent?.endSession(_sessionId)
-			} catch(error) {
-				console.error(`⏱️ Session ${ sid } conversations not ended:`, error.message)
-			}
-			app.context.MemoryStore.destroy(sid)
-			sessionTracking++
-			console.log(`⏱️ Session expired and cleaned: ${sid}`)
+			await app.context.SystemAvatar.botAgent?.endSession(_sessionId) // visitor conversations live in the shared system avatar; stored transcripts stay
+		} catch(error) {
+			console.error(`⏱️ Session ${ sid } cleanup error:`, error.message)
 		}
+		MemoryStore.destroy(sid)
+		sessionTracking++
 	}
 	/* MCP session meta erasure */
-    for(const [sessionId, sessionMeta] of app.context.mcpSessionMeta){
+	for(const [sessionId, sessionMeta] of app.context.mcpSessionMeta){
 		const { sessionIdKoa, } = sessionMeta
-		const koaSess = await app.context.MemoryStore.get(`koa:sess:${ sessionIdKoa }`)
+		const koaSess = await MemoryStore.get(`koa:sess:${ sessionIdKoa }`)
 		if(!koaSess){
 			app.context.mcpSessionMeta.delete(sessionId)
 			mcpTracking++
 		}
-    }
-	console.log(chalk.greenBright(`⏱️ 10-minute interval server check complete: ${ now }\n`) +
-		chalk.gray(`MCP sessions `) + chalk.redBright(`removed: `) + chalk.yellowBright(`${ mcpTracking }\n`) +
-		chalk.gray(`Sessions (stale) `) + chalk.redBright(`removed: `) + chalk.yellowBright(`${ sessionTracking }\n`) +
-		chalk.greenBright(`Active `) + chalk.gray(`sessions: `) + chalk.yellowBright(`${ sessions.length }`)
-	)
+	}
+	if(sessionTracking || mcpTracking)
+		console.log(chalk.greenBright(`⏱️ server check: ${ sessionTracking } stale sessions, ${ mcpTracking } MCP metas removed; ${ sessions.length - sessionTracking } active`))
 }, sessionCheckInterval)

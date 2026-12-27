@@ -394,7 +394,7 @@ class ShareAgent {
     /**
      * Accepts the warnings for a share.
      * @param {Guid} instanceId - The Share instance id
-     * @returns {Boolean} - The Share acceptance status
+     * @returns {boolean} - The Share acceptance status
      */
     acceptWarnings(instanceId){
         const Share = this.share(instanceId)
@@ -405,8 +405,8 @@ class ShareAgent {
     }
     /**
      * Create share with new data.
-     * @param {object} shareData - The share data object
-     * @returns {Promise<object>} - The updated Share object
+     * @param {Object} shareData - The share data object
+     * @returns {Promise<Object>} - The updated Share object
      */
     async create(shareData){
         const share = await this.#factory.createShare(shareData)
@@ -427,7 +427,7 @@ class ShareAgent {
     /**
      * Get a share data by id.
      * @param {Guid} sid - The share id
-     * @returns {Promise<object>} - The MemberShare document
+     * @returns {Promise<Object>} - The MemberShare document
      */
     async getShare(shareId){
         let response = await this.#factory.getShare(shareId, this.#factory.mbr_id)
@@ -449,7 +449,7 @@ class ShareAgent {
      * Get a memory `Header`.
 	 * @param {guid} instanceId - Share instanceId
      * @param {Avatar} avatar - The Avatar object
-     * @returns {Promise<object>} - The Share header object
+     * @returns {Promise<Object>} - The Share header object
      */
     async header(instanceId, avatar){
         const Share = this.share(instanceId)
@@ -463,8 +463,8 @@ class ShareAgent {
     /**
      * Plays a public share.
      * @param {Guid} instanceId - The instance id
-     * @param {object} input - The recipient input
-     * @returns {object} - The next message(s) in the share experience
+     * @param {Object} input - The recipient input
+     * @returns {Object} - The next message(s) in the share experience
      */
     async play(instanceId, input){
         const Share = this.share(instanceId)
@@ -493,7 +493,7 @@ class ShareAgent {
     /**
      * Initializes a share experience.
      * @param {Share} Share - The Share instance
-     * @returns {object} - The first message(s) in the share experience
+     * @returns {Object} - The first message(s) in the share experience
      */
     async shareInit(Share){
         if(!Share.header) // set header if not already set
@@ -546,7 +546,7 @@ class ShareAgent {
     /**
      * Stops a share experience.
      * @param {Guid} instanceId - The Share instance id
-     * @returns {Promise<object>} - The share stop object
+     * @returns {Promise<Object>} - The share stop object
      */
     async stop(instanceId){
         const Share = this.share(instanceId)
@@ -560,8 +560,8 @@ class ShareAgent {
     }
     /**
      * Update a share with provided data.
-     * @param {object} shareData - The share data object
-     * @returns {Promise<object>} - The updated Share object
+     * @param {Object} shareData - The share data object
+     * @returns {Promise<Object>} - The updated Share object
      */
     async update(shareData){
         return await this.#factory.updateShare(shareData)
@@ -631,9 +631,9 @@ function mCast(cast, botAgent, Factory){
  * From an event, returns a `synthetic` Dialog data package, see JSDoc properties.
  * @module
  * @public
- * @param {object} dialog - Event instance dialog object
+ * @param {Object} dialog - Event instance dialog object
  * @param {number} iteration - Iteration number, defaults to first (array zero format)
- * @returns {object} - `synthetic` Dialog data package: { animation, animationDetail, animationDelay, animationDuration, currentIteration, dialog, effect, example, id, type, maxIterations, minIterations, prompt, variable, variables, }
+ * @returns {Object} - `synthetic` Dialog data package: { animation, animationDetail, animationDelay, animationDuration, currentIteration, dialog, effect, example, id, type, maxIterations, minIterations, prompt, variable, variables, }
  */
 function mDialog(dialog, iteration=0){
     /* validate */
@@ -762,11 +762,11 @@ async function mEventDialog(Event, Experience, iteration=0){
  * @todo - handle complex success conditions
  * @module
  * @public
- * @param {object} memberInput - Member input, any data type
+ * @param {Object} memberInput - Member input, any data type
  * @param {ExperienceEvent} Event - Event object
  * @param {Experience} Experience - Experience instance
  * @param {number} iteration - The current iteration number
- * @returns {Promise<object>} - Synthetic Input Event
+ * @returns {Promise<Object>} - Synthetic Input Event
  * @note - review https://platform.openai.com/docs/assistants/tools/defining-functions
  */
 async function mEventInput(memberInput, Event, Experience, iteration=0){
@@ -884,7 +884,7 @@ async function mEventInput(memberInput, Event, Experience, iteration=0){
  * @todo - iterations need to be re-included, although for now, one dialog for experience is fine
  * @module
  * @public
- * @param {object} memberInput - Member input
+ * @param {Object} memberInput - Member input
  * @param {ExperienceEvent} Event - Event object
  * @param {Experience} Experience - Experience instance
  * @returns {Promise<ExperienceEvent>} - Event object
@@ -950,11 +950,11 @@ function mEventStage(llm, experience, stage){
 }
 /**
  * Instantiates an experience instance from experience data.
- * @param {object} experienceData - Experience data object
+ * @param {Object} experienceData - Experience data object
  * @param {BotAgent} botAgent - BotAgent instance
  * @param {LLMServices} llm - LLMServices instance
  * @param {Factory} factory - Factory instance
- * @param {object} experienceVariables - Experience variables
+ * @param {Object} experienceVariables - Experience variables
  * @returns {Promise<Experience>}
  */
 function mExperience(experienceData, botAgent, llm, factory, experienceVariables){
@@ -1081,7 +1081,7 @@ async function mExperienceStart(Experience, botAgent){
  * @public
  * @param {ExperienceEvent} Event - Event instance
  * @param {number} iteration - Iteration number, defaults to first (array zero format)
- * @returns {object} - `synthetic` Input data package: { complete, condition, currentIteration, failure, followup, inputId, inputPlaceholder, inputShadow, inputType, inputVariableName, outcome, success, type, variables, }
+ * @returns {Object} - `synthetic` Input data package: { complete, condition, currentIteration, failure, followup, inputId, inputPlaceholder, inputShadow, inputType, inputVariableName, outcome, success, type, variables, }
  */
 function mInput(Event, iteration=0){
     const { data: eventData, id: eid, type: eventType, variable: eventVariable, variables: eventVariables } = Event
@@ -1163,7 +1163,7 @@ function mNavigation(scenes){
  * @private
  * @param {string} prompt - Dialog prompt, replace variables
  * @param {string[]} variableList - List of variables to replace
- * @param {object} variableValues - Object with variable values
+ * @param {Object} variableValues - Object with variable values
  * @returns {string} - Dialog prompt with variables replaced
  */
 function mReplaceVariables(prompt, variableList, variableValues){
