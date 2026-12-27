@@ -39,7 +39,7 @@ class Bot {
 	#instructionNodes
 	#llm
 	#llmProvider
-	#mcpTools = []
+	#mcpTools=[]
 	#preChatContext = [] // will include any messages needed to get pre-added to /chat conversation (like greeting)
 	#promptVariables = {} // { [key]: { key, value, } }
 	#retirable
@@ -62,9 +62,13 @@ class Bot {
 		this.#type = type
 		this.#greetingRoutine = this.#type.replace('personal-', '')
 		this.#instructionNodes = this.#factory.botInstructionNodes(type)
-		this.#llmProvider = providers.find(provider=>provider.provider===(defaultProvider ?? llmProvider))
-			?? factory.botLLMProvider(this.#type)
-			?? {}
+		this.#llmProvider = {
+			...(
+				providers.find(provider=>provider.provider===(defaultProvider ?? llmProvider))
+					?? this.#factory.botLLMProvider(this.#type)
+					?? {}
+			)
+		}
 		this.#retirable = retirable
 			?? this.#factory.botRetirable(this.#type)
 			?? true
@@ -249,7 +253,8 @@ class Bot {
 		if(typeof messages === 'string' && messages.length)
 			messages = [messages]
 		if(this.#preChatContext.length){
-			messages.unshift(...this.#preChatContext)
+			messages.unshift(...this.#preChatContext
+				.map(({message, role='assistant', })=>({ type: 'message', role, content: message, })))
 			this.#preChatContext = []
 		}
 		if(!this.#conversation){
@@ -305,7 +310,8 @@ class Bot {
 					this.chatBlock(false)
 				}
 			} else
-				greetings = [this.greetings[Math.floor(Math.random() * this.greetings.length)]]
+				greetings = this.#llm?.extractResponses([this.greetings[Math.floor(Math.random() * this.greetings.length)]], undefined, 'greeting')
+					?? [{ message: this.greetings[0], role: 'assistant', type: 'greeting', }]
 			responses.push(...greetings)
 			if(!this.isMyLife) // system bots are shared by all visitors and never chat via `getConversation`, the only reader of this context
 				this.#preChatContext.push(...responses)
@@ -328,8 +334,8 @@ class Bot {
 	}
 	/**
 	 * Get the template version of a template node system label when updating underlying value.
-	 * @param {String} node - Node name to retrieve label
-	 * @returns {String} - The System label; note that variable content goes after the string
+	 * @param {string} node - Node name to retrieve label
+	 * @returns {string} - The System label; note that variable content goes after the string
 	 */
 	instructionNodeLabel(node){
 		return this.#factory.botInstructionNodeLabel(node, this.#type)
@@ -354,7 +360,7 @@ class Bot {
 	 * @param {boolean} grant - Whether to grant or revoke access
 	 * @param {string} purpose - The purpose of the instructions to grant
 	 * @param {string} skillId - The skill id associated with the instructions, defaults to `chat`
-	 * @returns {Promise<object>} - The result of the operation
+	 * @returns {Promise<Object>} - The result of the operation
 	 */
 	async proxyInstructions(proxyId, grant=true, purpose, skillId='chat'){
 		if(this.isProxy)
@@ -432,7 +438,7 @@ class Bot {
 	}
 	/**
 	 * Takes an array of messages and summarizes the content.
-	 * @param {String} transcript - Message transcript to summarize
+	 * @param {string} transcript - Message transcript to summarize
 	 * @returns {Promise<string>} - Intelligent summarization of content
 	 */
 	async summarizeMessages(transcript){
@@ -589,7 +595,7 @@ class Bot {
 	get itemForms(){
 		return this.#factory.botItemForms(this.type)
 	}
-	get llmProvider(){ // @returns {Object} - { *model, *provider, *type, variables, version, }
+	get llmProvider(){ // @returns {Object} - { *model, *provider, *type, version, }
 		return this.#llmProvider
 	}
 	get mcpTools(){
@@ -697,7 +703,7 @@ class Bot {
 	/**
 	 * Writes bot-specific tool updates to the server
 	 * @private
-	 * @param {Boolean} removeLegacyTools - whether or not to set botData.tools = `undefined`
+	 * @param {boolean} removeLegacyTools - whether or not to set botData.tools = `undefined`
 	 * @returns {Promise<void>}
 	 */
 	async #saveTools(removeLegacyTools=false){
@@ -963,7 +969,7 @@ class BotAgent {
      * @param {boolean} dynamic - Whether to use LLM for greeting
      * @param {string} greetingPrompt - The prompt for the dynamic greeting
      * @param {Bot} Bot - The bot to greet with, defaults to the active bot
-	 * @returns {object} - The Response object { responses, routine, success, }
+	 * @returns {Object} - The Response object { responses, routine, success, }
      */
     async greeting(dynamic=false, greetingPrompt='Greet me with what we did last', Bot=this.activeBot){
         const greeting = await Bot.greeting(dynamic, greetingPrompt, this.#avatar)
@@ -1047,7 +1053,7 @@ class BotAgent {
      * @param {Guid} botId - The Bot id
      * @param {boolean} grant - Whether to grant or revoke access
 	 * @param {string} skillId - The skill id associated with the instructions, defaults to first skill id
-     * @returns {Promise<object>} - Return from assigning instructions to bot
+     * @returns {Promise<Object>} - Return from assigning instructions to bot
      */
 	async proxyAccess(proxyId, botId, grant=true, skillId){
 		if(botId===this.avatarId && !grant)
@@ -1076,48 +1082,34 @@ class BotAgent {
 	 * Sets the active bot for the BotAgent.
 	 * @async
 	 * @param {Guid} botId - The Bot id
-	 * @param {Guid} aid - The advertisement id (optional)
 	 * @param {boolean} dynamic - Whether to use dynamic greetings, defaults to `false`
-     * @returns {object} - Activated Response object: { activeItemId, firstAccess, id, instructions, responses, routine, success, version, }
+     * @returns {Object} - Activated Response object: { activeItemId, firstAccess, id, instructions, responses, routine, success, version, }
 	 */
 	async setActiveBot(botId=this.avatar?.id, dynamic=false){
-		const initialBotId = this.#activeBot?.id,
-			instructions=[]
-		let success=false,
-			version=0.0
-		let activeBot = this.#findBot(botId)
-		if(!activeBot){
-			const bot = await this.#factory.bot(botId, undefined, 'system') // asserts factory should look into System facades
-			if(!!bot)
-				activeBot = new Bot(bot, this.#llm, this.#factory)
-		}
-		success = !!activeBot
+		let version
+		const Bot = this.#findBot(botId)
+		const success = !!Bot
 		if(!success)
-			return {
-				id: botId,
-				error: new Error('Bot not found with requested id: ' + botId, { status: 404, }),
-				success,
-			}
-		this.#activeBot = activeBot
-		const { id, version: versionCurrent, } = this.activeBot
-		if(this.activeBotId!==initialBotId)
-			instructions.push({
-				command: 'setActiveBot',
-				id,
-			})
-		version = versionCurrent
-		const { firstAccess, responses, routine, version: vGreeting, } = await this.activeBot.greeting(dynamic, null, this.#avatar)
-		const response = {
-			activeItemId: this.activeBot.activeItemId ?? null,
-			id,
-			instructions,
+			return { id: botId, success, }
+		this.#activeBot = Bot
+		dynamic = dynamic && !this.#factory.isMyLife
+		if(this.#factory.isMyLife)
+			botId = null
+		else {
+			const { botVersion, id, } = Bot
+			botId = id
+			version = botVersion
+		}
+		const { firstAccess, responses, routine, success: greetingSuccess, } = await Bot.greeting(dynamic, `Greet member while thanking them for selecting you`, this.#avatar)
+		return {
+			id: botId,
+			activeItemId: Bot.activeItemId ?? null,
 			firstAccess,
 			responses,
 			routine,
 			success,
-			version: vGreeting ?? version,
+			version,
 		}
-		return response
 	}
 	/**
 	 * Sets the active team for the BotAgent if `teamId` valid; subsequently sets active bot.
@@ -1303,7 +1295,7 @@ class BotAgent {
 	/**
 	 * Retrieves list of available MyLife Teams.
 	 * @getter
-	 * @returns {object[]} - The array of MyLife Teams
+	 * @returns {Object[]} - The array of MyLife Teams
 	 */
 	get teams(){
         return this.#teams
@@ -1451,7 +1443,7 @@ async function mBotDelete(botId, BotAgent, llm, factory){
  */
 async function mBotGreetings(thread_id, llmProvider, greetingPrompt=`Greet me enthusiastically`, llm, Factory, Avatar){
 	const responses = await llm.getLLMResponse(thread_id, llmProvider, greetingPrompt, Factory, Avatar)
-		?? [mDefaultGreetings]
+		?? mDefaultGreetings
 	const response = llm.extractResponses(responses, undefined, 'greeting')
     return response
 }
@@ -1616,7 +1608,7 @@ async function mCallProxy(Conversation, allowSave=true, factory, card){
  * @param {string} form - Form of conversation: system-avatar, member-avatar, etc.; defaults to `system-avatar`
  * @param {string} Bot - The Bot instance
  * @param {string} conversation_id - The conversation id
- * @param {Object} llmProvider - The properties for the llm agent: { *model, *provider, *type, variables, version, }
+ * @param {Object} llmProvider - The properties for the llm agent: { *model, *provider, *type, version, }
  * @param {LLMServices} llm - The LLMServices instance
  * @param {AgentFactory} factory - Agent Factory object
  * @param {string} prompt - The prompt for the conversation (optional)
@@ -1732,7 +1724,7 @@ async function mInitBots(vectorstore_id, Avatar, factory, llm, teams=[]){
  * Migrates LLM thread/memory to new one, altering Conversation instance when available.
  * @param {Bot} Bot - Bot instance
  * @param {LLMServices} llm - The LLMServices instance
- * @param {Boolean} saveConversation - Whether to save the conversation immediately, defaults to `false`
+ * @param {boolean} saveConversation - Whether to save the conversation immediately, defaults to `false`
  * @returns {Promise<Boolean>} - Whether or not operation was successful
  */
 async function mMigrateChat(Bot, llm, saveConversation=false){
